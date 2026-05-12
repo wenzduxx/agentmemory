@@ -2121,8 +2121,13 @@ export function registerApiTriggers(
       const sinceTime = since ? new Date(since).getTime() : 0;
       const df = <T>(items: T[], field: "updatedAt" | "createdAt") =>
         items.filter((i) => new Date((i as Record<string, unknown>)[field] as string).getTime() > sinceTime);
-      const memories = await kv.list<import("../types.js").Memory>(KV.memories);
-      let actions = await kv.list<import("../types.js").Action>(KV.actions);
+
+      // ⚡ Bolt: Batch concurrent KV operations to prevent blocking I/O and speed up data export
+      const [memories, rawActions] = await Promise.all([
+        kv.list<import("../types.js").Memory>(KV.memories),
+        kv.list<import("../types.js").Action>(KV.actions)
+      ]);
+      let actions = rawActions;
       if (project) {
         actions = actions.filter((a) => a.project === project);
       }
@@ -2131,11 +2136,14 @@ export function registerApiTriggers(
         actions: df(actions, "updatedAt"),
       };
       if (!project) {
-        const semantic = await kv.list<import("../types.js").SemanticMemory>(KV.semantic);
-        const procedural = await kv.list<import("../types.js").ProceduralMemory>(KV.procedural);
-        const relations = await kv.list<import("../types.js").MemoryRelation>(KV.relations);
-        const graphNodes = await kv.list<import("../types.js").GraphNode>(KV.graphNodes);
-        const graphEdges = await kv.list<import("../types.js").GraphEdge>(KV.graphEdges);
+        // ⚡ Bolt: Fetch all graph and semantic memory objects concurrently
+        const [semantic, procedural, relations, graphNodes, graphEdges] = await Promise.all([
+          kv.list<import("../types.js").SemanticMemory>(KV.semantic),
+          kv.list<import("../types.js").ProceduralMemory>(KV.procedural),
+          kv.list<import("../types.js").MemoryRelation>(KV.relations),
+          kv.list<import("../types.js").GraphNode>(KV.graphNodes),
+          kv.list<import("../types.js").GraphEdge>(KV.graphEdges)
+        ]);
         body.semantic = df(semantic, "updatedAt");
         body.procedural = df(procedural, "updatedAt");
         body.relations = df(relations, "createdAt");
