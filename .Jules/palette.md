@@ -1,0 +1,3 @@
+## 2024-05-12 - Added global `:focus-visible` styles
+**Learning:** The agentmemory website lacked explicit keyboard focus states globally, which made it very difficult to navigate via the keyboard. Using a global `:focus-visible` selector is a clean and robust way to ensure focus indicators are visible only to keyboard users and don't visually clutter the interface for mouse users, instead of hunting down every individual component.
+**Action:** Next time, remember to always check base accessibility styles such as focus states globally before looking at individual components to ensure the fundamentals are covered.
