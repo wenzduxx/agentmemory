@@ -92,10 +92,13 @@ export function registerEvictFunction(sdk: ISdk, kv: StateKV): void {
       }
 
       const projectObs = new Map<string, CompressedObservation[]>();
-      for (const session of sessions) {
-        const obs = await kv
-          .list<CompressedObservation>(KV.observations(session.id))
-          .catch(() => []);
+      // ⚡ Bolt: Batch fetching observations concurrently to prevent async waterfalls in the loop
+      const sessionObservationsList = await Promise.all(
+        sessions.map(s => kv.list<CompressedObservation>(KV.observations(s.id)).catch(() => []))
+      );
+      for (let sIdx = 0; sIdx < sessions.length; sIdx++) {
+        const session = sessions[sIdx];
+        const obs = sessionObservationsList[sIdx];
         const compressed = obs.filter((o) => o.title);
 
         for (const o of compressed) {

@@ -36,27 +36,34 @@ export function registerAutoForgetFunction(sdk: ISdk, kv: StateKV): void {
 
       const memories = await kv.list<Memory>(KV.memories);
       const deletedIds = new Set<string>();
-      for (const mem of memories) {
+
+      // We don't need a Promise.all for synchronous operations like time comparisons
+      const expiredMemories = memories.filter((mem) => {
         if (mem.forgetAfter) {
           const expiry = new Date(mem.forgetAfter).getTime();
-          if (now > expiry) {
-            result.ttlExpired.push(mem.id);
-            deletedIds.add(mem.id);
-            if (!dryRun) {
-              if (mem.imageRef) {
-                await decrementImageRef(kv, sdk, mem.imageRef);
-              }
-              await kv.delete(KV.memories, mem.id);
-              await recordAudit(kv, "delete", "mem::auto-forget", [mem.id], {
-                resource: "memory",
-                reason: "auto-forget TTL",
-                timestamp: mem.forgetAfter,
-              });
-              await deleteAccessLog(kv, mem.id);
-            }
-          }
+          return now > expiry;
         }
-      }
+        return false;
+      });
+
+      // ⚡ Bolt: Batch concurrent deletions to prevent async waterfalls in the loop
+      const deletePromises = expiredMemories.map(async (mem) => {
+        result.ttlExpired.push(mem.id);
+        deletedIds.add(mem.id);
+        if (!dryRun) {
+          if (mem.imageRef) {
+            await decrementImageRef(kv, sdk, mem.imageRef);
+          }
+          await kv.delete(KV.memories, mem.id);
+          await recordAudit(kv, "delete", "mem::auto-forget", [mem.id], {
+            resource: "memory",
+            reason: "auto-forget TTL",
+            timestamp: mem.forgetAfter,
+          });
+          await deleteAccessLog(kv, mem.id);
+        }
+      });
+      await Promise.all(deletePromises);
 
       const latestMemories = memories
         .filter((m) => m.isLatest !== false && !deletedIds.has(m.id))
@@ -154,6 +161,8 @@ export function registerAutoForgetFunction(sdk: ISdk, kv: StateKV): void {
         );
         obsPerSession.push(...results);
       }
+      // ⚡ Bolt: Batch concurrent deletions to prevent async waterfalls in the loop
+      const deleteObsPromises: Promise<void>[] = [];
       for (let i = 0; i < sessions.length; i++) {
         for (const obs of obsPerSession[i]) {
           if (!obs.timestamp) continue;
@@ -161,29 +170,32 @@ export function registerAutoForgetFunction(sdk: ISdk, kv: StateKV): void {
           if (age > 180 * MS_PER_DAY && (obs.importance ?? 5) <= 2) {
             result.lowValueObs.push(obs.id);
             if (!dryRun) {
-              let deletedOk = false;
-              try {
-                await kv.delete(KV.observations(sessions[i].id), obs.id);
-                deletedOk = true;
-              } catch {
-                deletedOk = false;
-              }
-              if (deletedOk) {
-                if (obs.imageData) await decrementImageRef(kv, sdk, obs.imageData);
-                if (obs.imageRef && obs.imageRef !== obs.imageData) {
-                  await decrementImageRef(kv, sdk, obs.imageRef);
+              deleteObsPromises.push((async () => {
+                let deletedOk = false;
+                try {
+                  await kv.delete(KV.observations(sessions[i].id), obs.id);
+                  deletedOk = true;
+                } catch {
+                  deletedOk = false;
                 }
-                await recordAudit(kv, "delete", "mem::auto-forget", [obs.id], {
-                  resource: "observation",
-                  reason: "auto-forget low-value observation",
-                  sessionId: sessions[i].id,
-                  timestamp: obs.timestamp,
-                });
-              }
+                if (deletedOk) {
+                  if (obs.imageData) await decrementImageRef(kv, sdk, obs.imageData);
+                  if (obs.imageRef && obs.imageRef !== obs.imageData) {
+                    await decrementImageRef(kv, sdk, obs.imageRef);
+                  }
+                  await recordAudit(kv, "delete", "mem::auto-forget", [obs.id], {
+                    resource: "observation",
+                    reason: "auto-forget low-value observation",
+                    sessionId: sessions[i].id,
+                    timestamp: obs.timestamp,
+                  });
+                }
+              })());
             }
           }
         }
       }
+      await Promise.all(deleteObsPromises);
 
       logger.info("Auto-forget complete", {
         ttlExpired: result.ttlExpired.length,

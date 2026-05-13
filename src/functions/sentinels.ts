@@ -265,10 +265,13 @@ export function registerSentinelsFunction(sdk: ISdk, kv: StateKV): void {
           const sessions = await kv.list<Session>(KV.sessions);
           let matchedObs: CompressedObservation | null = null;
 
-          for (const session of sessions) {
-            const observations = await kv.list<CompressedObservation>(
-              KV.observations(session.id),
-            );
+          // ⚡ Bolt: Batch fetching observations concurrently to prevent async waterfalls in the loop
+          const sessionObservationsList = await Promise.all(
+            sessions.map(s => kv.list<CompressedObservation>(KV.observations(s.id)))
+          );
+          for (let sIdx = 0; sIdx < sessions.length; sIdx++) {
+            const session = sessions[sIdx];
+            const observations = sessionObservationsList[sIdx];
             const recent = observations
               .filter(
                 (o) =>
