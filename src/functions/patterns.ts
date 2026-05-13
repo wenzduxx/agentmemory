@@ -29,10 +29,14 @@ export function registerPatternsFunction(sdk: ISdk, kv: StateKV): void {
         { count: number; sessions: Set<string> }
       >();
 
-      for (const session of filtered) {
-        const observations = await kv.list<CompressedObservation>(
-          KV.observations(session.id),
-        );
+      // ⚡ Bolt: Batch fetching observations concurrently to prevent async waterfalls in the loop
+      const sessionObservationsList = await Promise.all(
+        filtered.map(session => kv.list<CompressedObservation>(KV.observations(session.id)))
+      );
+
+      for (let sIdx = 0; sIdx < filtered.length; sIdx++) {
+        const session = filtered[sIdx];
+        const observations = sessionObservationsList[sIdx];
         if (!observations.length) continue;
 
         const sessionFiles = new Set<string>();
