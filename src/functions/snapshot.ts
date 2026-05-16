@@ -56,12 +56,16 @@ export function registerSnapshotFunction(
           .catch(() => [] as AccessLogExport[]);
 
         const observations: Record<string, unknown[]> = {};
-        for (const session of sessions) {
-          const obs = await kv
-            .list(KV.observations(session.id))
-            .catch(() => []);
-          if (obs.length > 0) {
-            observations[session.id] = obs;
+        // Optimization: Use Promise.all to fetch observations in parallel instead of sequentially
+        const obsResults = await Promise.all(
+          sessions.map(async (session) => {
+            const obs = await kv.list(KV.observations(session.id)).catch(() => []);
+            return { sessionId: session.id, obs };
+          })
+        );
+        for (const result of obsResults) {
+          if (result.obs.length > 0) {
+            observations[result.sessionId] = result.obs;
           }
         }
 
@@ -181,33 +185,38 @@ export function registerSnapshotFunction(
           accessLogs?: AccessLogExport[];
         };
 
+        // Optimization: Collect all kv.set promises and await them concurrently
+        const restorePromises: Promise<void>[] = [];
+
         if (state.sessions) {
-          for (const session of state.sessions) {
-            await kv.set(KV.sessions, session.id, session);
-          }
+          restorePromises.push(
+            ...state.sessions.map((session) => kv.set(KV.sessions, session.id, session))
+          );
         }
         if (state.memories) {
-          for (const memory of state.memories) {
-            await kv.set(KV.memories, memory.id, memory);
-          }
+          restorePromises.push(
+            ...state.memories.map((memory) => kv.set(KV.memories, memory.id, memory))
+          );
         }
         if (state.graphNodes) {
-          for (const node of state.graphNodes) {
-            await kv.set(KV.graphNodes, node.id, node);
-          }
+          restorePromises.push(
+            ...state.graphNodes.map((node) => kv.set(KV.graphNodes, node.id, node))
+          );
         }
         if (state.observations) {
           for (const [sessionId, obs] of Object.entries(state.observations)) {
-            for (const o of obs) {
-              await kv.set(KV.observations(sessionId), o.id, o);
-            }
+            restorePromises.push(
+              ...obs.map((o) => kv.set(KV.observations(sessionId), o.id, o))
+            );
           }
         }
         if (state.accessLogs) {
-          for (const log of state.accessLogs) {
-            await kv.set(KV.accessLog, log.memoryId, log);
-          }
+          restorePromises.push(
+            ...state.accessLogs.map((log) => kv.set(KV.accessLog, log.memoryId, log))
+          );
         }
+
+        await Promise.all(restorePromises);
 
         await gitExec(snapshotDir, ["checkout", "HEAD", "--", "state.json"]);
 
