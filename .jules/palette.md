@@ -1,0 +1,3 @@
+## 2024-05-16 - CSS Resets and Focus Indicators
+**Learning:** Custom CSS resets on buttons (e.g., `border: none`, `background: none`) often inadvertently strip the default browser focus indicators, creating significant keyboard accessibility barriers because interactive elements have no visible focus state.
+**Action:** Always verify keyboard accessibility using the Tab key, especially for custom-styled UI elements. Ensure a global `:focus-visible` rule is implemented to guarantee a fallback focus indicator for all focusable interactive components, or explicitly add `:focus-visible` to custom styles.
