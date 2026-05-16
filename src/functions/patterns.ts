@@ -29,10 +29,15 @@ export function registerPatternsFunction(sdk: ISdk, kv: StateKV): void {
         { count: number; sessions: Set<string> }
       >();
 
-      for (const session of filtered) {
-        const observations = await kv.list<CompressedObservation>(
-          KV.observations(session.id),
-        );
+      // Batch fetch observations for all filtered sessions to avoid async waterfalls
+      const observationsBySession = await Promise.all(
+        filtered.map(async (session) => ({
+          sessionId: session.id,
+          observations: await kv.list<CompressedObservation>(KV.observations(session.id))
+        }))
+      );
+
+      for (const { sessionId, observations } of observationsBySession) {
         if (!observations.length) continue;
 
         const sessionFiles = new Set<string>();
@@ -41,7 +46,7 @@ export function registerPatternsFunction(sdk: ISdk, kv: StateKV): void {
           for (const f of obs.files) {
             sessionFiles.add(f);
             if (!fileSessionMap.has(f)) fileSessionMap.set(f, new Set());
-            fileSessionMap.get(f)!.add(session.id);
+            fileSessionMap.get(f)!.add(sessionId);
           }
 
           if (obs.type === "error" && obs.title) {
@@ -51,7 +56,7 @@ export function registerPatternsFunction(sdk: ISdk, kv: StateKV): void {
             }
             const ep = errorPatterns.get(key)!;
             ep.count++;
-            ep.sessions.add(session.id);
+            ep.sessions.add(sessionId);
           }
         }
 
