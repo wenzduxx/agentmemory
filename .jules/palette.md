@@ -1,0 +1,3 @@
+## 2024-12-25 - Added Focus Visible Styles for Accessibility
+**Learning:** In a custom-styled application like this where `button` defaults to `border: none; background: none;` and reset styles are strong, native browser focus rings are completely lost on tab navigation unless explicitly defined. This makes the entire application inaccessible for keyboard navigation.
+**Action:** Always include a global `:focus-visible` reset in `globals.css` using the primary accent color (`--gold`) with a standard `outline-offset` to ensure every interactive element clearly displays focus states when navigated via keyboard.
