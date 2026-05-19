@@ -157,3 +157,14 @@ button {
     padding: 0 20px;
   }
 }
+
+/* Focus states for accessibility */
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+[role="tab"]:focus-visible,
+[tabindex]:not([tabindex="-1"]):focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
