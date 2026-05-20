@@ -1,0 +1,3 @@
+## 2024-05-20 - Batch KV reads in chunks
+**Learning:** When refactoring sequential `kv` store calls to use `Promise.all` for concurrency inside loops (to prevent O(N) async waterfalls), it is important to process them in chunks (e.g., batch sizes of 10) to avoid unbounded concurrency that could overwhelm the KV store or connections. Additionally, avoid silently swallowing KV errors with `.catch(() => [])` because it hides critical database failures.
+**Action:** Always batch concurrent KV operations in chunks, and do not suppress errors when performing mass KV reads unless it's explicitly intended by the domain logic.
