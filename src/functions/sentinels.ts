@@ -265,21 +265,32 @@ export function registerSentinelsFunction(sdk: ISdk, kv: StateKV): void {
           const sessions = await kv.list<Session>(KV.sessions);
           let matchedObs: CompressedObservation | null = null;
 
-          for (const session of sessions) {
-            const observations = await kv.list<CompressedObservation>(
-              KV.observations(session.id),
-            );
-            const recent = observations
-              .filter(
-                (o) =>
-                  new Date(o.timestamp).getTime() >=
-                  new Date(sentinel.createdAt).getTime(),
+          // Fetch observations in chunks to avoid unbounded concurrency,
+          // while still reducing O(N) waterfall significantly.
+          const CHUNK_SIZE = 10;
+          for (let i = 0; i < sessions.length; i += CHUNK_SIZE) {
+            const chunk = sessions.slice(i, i + CHUNK_SIZE);
+            const obsResults = await Promise.all(
+              chunk.map((session) =>
+                kv.list<CompressedObservation>(KV.observations(session.id))
               )
-              .find((o) => regex.test(o.title));
-            if (recent) {
-              matchedObs = recent;
-              break;
+            );
+
+            for (let j = 0; j < chunk.length; j++) {
+              const observations = obsResults[j];
+              const recent = observations
+                .filter(
+                  (o) =>
+                    new Date(o.timestamp).getTime() >=
+                    new Date(sentinel.createdAt).getTime(),
+                )
+                .find((o) => regex.test(o.title));
+              if (recent) {
+                matchedObs = recent;
+                break;
+              }
             }
+            if (matchedObs) break;
           }
 
           if (matchedObs) {
