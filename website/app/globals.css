@@ -157,3 +157,10 @@ button {
     padding: 0 20px;
   }
 }
+
+/* Focus-visible styles for accessibility */
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
