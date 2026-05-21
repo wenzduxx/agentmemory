@@ -58,9 +58,7 @@ export function registerEvictFunction(sdk: ISdk, kv: StateKV): void {
       };
 
       const sessions = await kv.list<Session>(KV.sessions).catch(() => []);
-      const summaries = await kv
-        .list<SessionSummary>(KV.summaries)
-        .catch(() => []);
+      const summaries = await kv.list<SessionSummary>(KV.summaries).catch(() => []);
       const summaryIds = new Set(summaries.map((s) => s.sessionId));
 
       for (const session of sessions) {
@@ -92,51 +90,70 @@ export function registerEvictFunction(sdk: ISdk, kv: StateKV): void {
       }
 
       const projectObs = new Map<string, CompressedObservation[]>();
-      for (const session of sessions) {
-        const obs = await kv
-          .list<CompressedObservation>(KV.observations(session.id))
-          .catch(() => []);
-        const compressed = obs.filter((o) => o.title);
 
-        for (const o of compressed) {
-          if (!o.timestamp) continue;
-          const age = now - new Date(o.timestamp).getTime();
-          const maxAge = cfg.lowImportanceMaxDays * MS_PER_DAY;
-          if (
-            age > maxAge &&
-            (o.importance ?? 5) < cfg.lowImportanceThreshold
-          ) {
-            if (dryRun) {
-              stats.lowImportanceObs++;
-            } else {
-              try {
-                await kv.delete(KV.observations(session.id), o.id);
-                stats.lowImportanceObs++;
-              } catch (err) {
-                logger.warn("Eviction delete failed", {
-                  resource: "observation",
-                  id: o.id,
-                  sessionId: session.id,
-                  error: err instanceof Error ? err.message : String(err),
-                });
-                continue;
-              }
-              if (o.imageData) await decrementImageRef(kv, sdk, o.imageData);
-              if (o.imageRef && o.imageRef !== o.imageData) await decrementImageRef(kv, sdk, o.imageRef);
-              await recordAudit(kv, "delete", "mem::evict", [o.id], {
-                resource: "observation",
-                reason: "low_importance_old_observation",
-                sessionId: session.id,
-                dryRun,
+      // Batch kv store calls to process them in parallel chunks
+      // This avoids O(N) network latency and unbounded concurrency.
+      for (let batch = 0; batch < sessions.length; batch += 10) {
+        const chunk = sessions.slice(batch, batch + 10);
+        const results = await Promise.all(
+          chunk.map(async (s) => {
+            try {
+              return await kv.list<CompressedObservation>(KV.observations(s.id));
+            } catch (err) {
+              logger.warn("Eviction list observations failed", {
+                sessionId: s.id,
+                error: err instanceof Error ? err.message : String(err),
               });
+              return [] as CompressedObservation[];
+            }
+          })
+        );
+
+        for (let i = 0; i < chunk.length; i++) {
+          const session = chunk[i];
+          const obs = results[i];
+          const compressed = obs.filter((o) => o.title);
+
+          for (const o of compressed) {
+            if (!o.timestamp) continue;
+            const age = now - new Date(o.timestamp).getTime();
+            const maxAge = cfg.lowImportanceMaxDays * MS_PER_DAY;
+            if (
+              age > maxAge &&
+              (o.importance ?? 5) < cfg.lowImportanceThreshold
+            ) {
+              if (dryRun) {
+                stats.lowImportanceObs++;
+              } else {
+                try {
+                  await kv.delete(KV.observations(session.id), o.id);
+                  stats.lowImportanceObs++;
+                } catch (err) {
+                  logger.warn("Eviction delete failed", {
+                    resource: "observation",
+                    id: o.id,
+                    sessionId: session.id,
+                    error: err instanceof Error ? err.message : String(err),
+                  });
+                  continue;
+                }
+                if (o.imageData) await decrementImageRef(kv, sdk, o.imageData);
+                if (o.imageRef && o.imageRef !== o.imageData) await decrementImageRef(kv, sdk, o.imageRef);
+                await recordAudit(kv, "delete", "mem::evict", [o.id], {
+                  resource: "observation",
+                  reason: "low_importance_old_observation",
+                  sessionId: session.id,
+                  dryRun,
+                });
+              }
             }
           }
-        }
 
-        const project = session.project || "unknown";
-        const existing = projectObs.get(project) || [];
-        existing.push(...compressed);
-        projectObs.set(project, existing);
+          const project = session.project || "unknown";
+          const existing = projectObs.get(project) || [];
+          existing.push(...compressed);
+          projectObs.set(project, existing);
+        }
       }
 
       for (const [, obs] of projectObs) {
