@@ -38,6 +38,10 @@ a {
 a:hover {
   color: var(--blue);
 }
+a:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
 
 button {
   font-family: inherit;
@@ -45,6 +49,10 @@ button {
   background: none;
   border: none;
   color: inherit;
+}
+button:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
 }
 
 ::selection {
