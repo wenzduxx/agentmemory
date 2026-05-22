@@ -1,0 +1,3 @@
+## 2025-02-28 - Async Waterfalls in kv.list
+**Learning:** Sequential `kv.list` calls inside loops (like the `session` loops in eviction/export code) create massive O(N) async waterfalls and bottleneck the application. Additionally, using `.catch(() => [])` hides underlying KV failures.
+**Action:** When fetching from the KV store across multiple dynamic keys, always chunk the keys (e.g., batches of 10) and use `Promise.all` to fetch concurrently. Replace silent catch blocks with explicit `try/catch` and logging.
