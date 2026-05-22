@@ -92,14 +92,37 @@ export function registerEvictFunction(sdk: ISdk, kv: StateKV): void {
       }
 
       const projectObs = new Map<string, CompressedObservation[]>();
-      for (const session of sessions) {
-        const obs = await kv
-          .list<CompressedObservation>(KV.observations(session.id))
-          .catch(() => []);
-        const compressed = obs.filter((o) => o.title);
 
-        for (const o of compressed) {
-          if (!o.timestamp) continue;
+      // ⚡ Bolt: Fetch observations concurrently in chunks to prevent async waterfalls.
+      // Expected impact: O(N) network latency reduced to O(N/10) for observation fetches, significantly speeding up large eviction sweeps.
+      const sessionChunks: Session[][] = [];
+      for (let i = 0; i < sessions.length; i += 10) {
+        sessionChunks.push(sessions.slice(i, i + 10));
+      }
+
+      for (const chunk of sessionChunks) {
+        const obsResults = await Promise.all(
+          chunk.map(async (session) => {
+            try {
+              return {
+                session,
+                obs: await kv.list<CompressedObservation>(KV.observations(session.id))
+              };
+            } catch (err) {
+              logger.warn("Eviction failed to list observations", {
+                sessionId: session.id,
+                error: err instanceof Error ? err.message : String(err),
+              });
+              return { session, obs: [] };
+            }
+          })
+        );
+
+        for (const { session, obs } of obsResults) {
+          const compressed = obs.filter((o) => o.title);
+
+          for (const o of compressed) {
+            if (!o.timestamp) continue;
           const age = now - new Date(o.timestamp).getTime();
           const maxAge = cfg.lowImportanceMaxDays * MS_PER_DAY;
           if (
@@ -131,12 +154,12 @@ export function registerEvictFunction(sdk: ISdk, kv: StateKV): void {
               });
             }
           }
-        }
 
-        const project = session.project || "unknown";
-        const existing = projectObs.get(project) || [];
-        existing.push(...compressed);
-        projectObs.set(project, existing);
+          const project = session.project || "unknown";
+          const existing = projectObs.get(project) || [];
+          existing.push(...compressed);
+          projectObs.set(project, existing);
+        }
       }
 
       for (const [, obs] of projectObs) {
