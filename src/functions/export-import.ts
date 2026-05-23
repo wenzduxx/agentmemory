@@ -365,18 +365,25 @@ export function registerExportImportFunction(sdk: ISdk, kv: StateKV): void {
         }
       }
 
-      for (const memory of importData.memories) {
-        if (strategy === "skip") {
-          const existing = await kv
-            .get<Memory>(KV.memories, memory.id)
-            .catch(() => null);
-          if (existing) {
-            stats.skipped++;
-            continue;
-          }
-        }
-        await kv.set(KV.memories, memory.id, memory);
-        stats.memories++;
+      // Batch memory imports in chunks to avoid O(N) sequential network
+      // latency without unbounded concurrency overwhelming the store.
+      for (let i = 0; i < importData.memories.length; i += 10) {
+        const chunk = importData.memories.slice(i, i + 10);
+        await Promise.all(
+          chunk.map(async (memory) => {
+            if (strategy === "skip") {
+              const existing = await kv
+                .get<Memory>(KV.memories, memory.id)
+                .catch(() => null);
+              if (existing) {
+                stats.skipped++;
+                return;
+              }
+            }
+            await kv.set(KV.memories, memory.id, memory);
+            stats.memories++;
+          })
+        );
       }
 
       for (const summary of importData.summaries) {
