@@ -56,19 +56,24 @@ export function registerMigrateFunction(sdk: ISdk, kv: StateKV): void {
         const sessions = db
           .prepare("SELECT * FROM sessions ORDER BY created_at DESC")
           .all() as any[];
-        for (const row of sessions) {
-          const session: Session = {
-            id: row.session_id || row.id,
-            project: row.project_path || row.project || "unknown",
-            cwd: row.cwd || row.project_path || "",
-            startedAt:
-              row.created_at || row.started_at || new Date().toISOString(),
-            endedAt: row.ended_at || row.updated_at,
-            status: "completed",
-            observationCount: 0,
-          };
-          await kv.set(KV.sessions, session.id, session);
-          sessionCount++;
+        for (let i = 0; i < sessions.length; i += 10) {
+          const chunk = sessions.slice(i, i + 10);
+          await Promise.all(
+            chunk.map(async (row) => {
+              const session: Session = {
+                id: row.session_id || row.id,
+                project: row.project_path || row.project || "unknown",
+                cwd: row.cwd || row.project_path || "",
+                startedAt:
+                  row.created_at || row.started_at || new Date().toISOString(),
+                endedAt: row.ended_at || row.updated_at,
+                status: "completed",
+                observationCount: 0,
+              };
+              await kv.set(KV.sessions, session.id, session);
+            })
+          );
+          sessionCount += chunk.length;
         }
 
         let observations: any[] = [];
@@ -88,23 +93,28 @@ export function registerMigrateFunction(sdk: ISdk, kv: StateKV): void {
           }
         }
 
-        for (const row of observations) {
-          const sessionId = row.session_id || "migrated";
-          const obs: CompressedObservation = {
-            id: row.id || generateId("mig"),
-            sessionId,
-            timestamp: row.created_at || new Date().toISOString(),
-            type: row.type || "other",
-            title: row.title || row.summary || "Migrated observation",
-            subtitle: row.subtitle,
-            facts: safeJsonParse(row.facts, []),
-            narrative: row.narrative || row.content || "",
-            concepts: safeJsonParse(row.concepts, []),
-            files: safeJsonParse(row.files, []),
-            importance: row.importance || 5,
-          };
-          await kv.set(KV.observations(sessionId), obs.id, obs);
-          obsCount++;
+        for (let i = 0; i < observations.length; i += 10) {
+          const chunk = observations.slice(i, i + 10);
+          await Promise.all(
+            chunk.map(async (row) => {
+              const sessionId = row.session_id || "migrated";
+              const obs: CompressedObservation = {
+                id: row.id || generateId("mig"),
+                sessionId,
+                timestamp: row.created_at || new Date().toISOString(),
+                type: row.type || "other",
+                title: row.title || row.summary || "Migrated observation",
+                subtitle: row.subtitle,
+                facts: safeJsonParse(row.facts, []),
+                narrative: row.narrative || row.content || "",
+                concepts: safeJsonParse(row.concepts, []),
+                files: safeJsonParse(row.files, []),
+                importance: row.importance || 5,
+              };
+              await kv.set(KV.observations(sessionId), obs.id, obs);
+            })
+          );
+          obsCount += chunk.length;
         }
 
         let summaries: any[] = [];
@@ -116,20 +126,25 @@ export function registerMigrateFunction(sdk: ISdk, kv: StateKV): void {
           logger.warn("No summaries table found");
         }
 
-        for (const row of summaries) {
-          const summary: SessionSummary = {
-            sessionId: row.session_id,
-            project: row.project || "unknown",
-            createdAt: row.created_at || new Date().toISOString(),
-            title: row.title || "Migrated session",
-            narrative: row.narrative || row.summary || "",
-            keyDecisions: safeJsonParse(row.key_decisions, []),
-            filesModified: safeJsonParse(row.files_modified, []),
-            concepts: safeJsonParse(row.concepts, []),
-            observationCount: row.observation_count || 0,
-          };
-          await kv.set(KV.summaries, row.session_id, summary);
-          summaryCount++;
+        for (let i = 0; i < summaries.length; i += 10) {
+          const chunk = summaries.slice(i, i + 10);
+          await Promise.all(
+            chunk.map(async (row) => {
+              const summary: SessionSummary = {
+                sessionId: row.session_id,
+                project: row.project || "unknown",
+                createdAt: row.created_at || new Date().toISOString(),
+                title: row.title || "Migrated session",
+                narrative: row.narrative || row.summary || "",
+                keyDecisions: safeJsonParse(row.key_decisions, []),
+                filesModified: safeJsonParse(row.files_modified, []),
+                concepts: safeJsonParse(row.concepts, []),
+                observationCount: row.observation_count || 0,
+              };
+              await kv.set(KV.summaries, row.session_id, summary);
+            })
+          );
+          summaryCount += chunk.length;
         }
 
         logger.info("Migration complete", {

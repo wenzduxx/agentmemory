@@ -1,0 +1,3 @@
+## 2025-02-28 - StateKV Sequential Set Operations Async Waterfall
+**Learning:** Writing data sequentially inside loops using `StateKV` (`await kv.set()`) causes severe O(N) network latency and asynchronous waterfalls because the store wraps asynchronous SDK triggers (`this.sdk.trigger`).
+**Action:** When refactoring sequential `kv` store calls, avoid calling them sequentially inside loops. Instead, process them concurrently using `Promise.all` combined with `.map()`. To prevent unbounded concurrency from overwhelming the store, process the promises in parallel chunks (e.g., batches of 10). Do not use `.catch(() => [])` to silently swallow errors, as this hides critical failures.
