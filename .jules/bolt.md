@@ -1,0 +1,3 @@
+## 2026-05-23 - [Fixing Async Waterfalls in KV Store Fetching]
+**Learning:** Sequential `await kv.list()` calls inside a loop (especially for things like session observations) create an O(N) async waterfall that severely degrades performance. Also, using `.catch(() => [])` masks critical database failures.
+**Action:** When refactoring sequential `kv` store calls to use `Promise.all` for concurrency, process them in parallel chunks (e.g., batches of 10) to avoid unbounded concurrency from overwhelming the store. Additionally, remove `.catch(() => [])` when appropriate to ensure errors are surfaced properly.

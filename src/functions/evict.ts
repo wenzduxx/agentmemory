@@ -58,9 +58,7 @@ export function registerEvictFunction(sdk: ISdk, kv: StateKV): void {
       };
 
       const sessions = await kv.list<Session>(KV.sessions).catch(() => []);
-      const summaries = await kv
-        .list<SessionSummary>(KV.summaries)
-        .catch(() => []);
+      const summaries = await kv.list<SessionSummary>(KV.summaries).catch(() => []);
       const summaryIds = new Set(summaries.map((s) => s.sessionId));
 
       for (const session of sessions) {
@@ -92,51 +90,57 @@ export function registerEvictFunction(sdk: ISdk, kv: StateKV): void {
       }
 
       const projectObs = new Map<string, CompressedObservation[]>();
-      for (const session of sessions) {
-        const obs = await kv
-          .list<CompressedObservation>(KV.observations(session.id))
-          .catch(() => []);
-        const compressed = obs.filter((o) => o.title);
+      for (let i = 0; i < sessions.length; i += 10) {
+        const chunk = sessions.slice(i, i + 10);
+        await Promise.all(
+          chunk.map(async (session) => {
+            const obs = await kv.list<CompressedObservation>(KV.observations(session.id)).catch(() => []);
+            const compressed = obs.filter((o) => o.title);
 
-        for (const o of compressed) {
-          if (!o.timestamp) continue;
-          const age = now - new Date(o.timestamp).getTime();
-          const maxAge = cfg.lowImportanceMaxDays * MS_PER_DAY;
-          if (
-            age > maxAge &&
-            (o.importance ?? 5) < cfg.lowImportanceThreshold
-          ) {
-            if (dryRun) {
-              stats.lowImportanceObs++;
-            } else {
-              try {
-                await kv.delete(KV.observations(session.id), o.id);
-                stats.lowImportanceObs++;
-              } catch (err) {
-                logger.warn("Eviction delete failed", {
-                  resource: "observation",
-                  id: o.id,
-                  sessionId: session.id,
-                  error: err instanceof Error ? err.message : String(err),
-                });
-                continue;
+            for (const o of compressed) {
+              if (!o.timestamp) continue;
+              const age = now - new Date(o.timestamp).getTime();
+              const maxAge = cfg.lowImportanceMaxDays * MS_PER_DAY;
+              if (
+                age > maxAge &&
+                (o.importance ?? 5) < cfg.lowImportanceThreshold
+              ) {
+                if (dryRun) {
+                  stats.lowImportanceObs++;
+                } else {
+                  try {
+                    await kv.delete(KV.observations(session.id), o.id);
+                    stats.lowImportanceObs++;
+                  } catch (err) {
+                    logger.warn("Eviction delete failed", {
+                      resource: "observation",
+                      id: o.id,
+                      sessionId: session.id,
+                      error: err instanceof Error ? err.message : String(err),
+                    });
+                    continue;
+                  }
+                  if (o.imageData) await decrementImageRef(kv, sdk, o.imageData);
+                  if (o.imageRef && o.imageRef !== o.imageData) await decrementImageRef(kv, sdk, o.imageRef);
+                  await recordAudit(kv, "delete", "mem::evict", [o.id], {
+                    resource: "observation",
+                    reason: "low_importance_old_observation",
+                    sessionId: session.id,
+                    dryRun,
+                  });
+                }
               }
-              if (o.imageData) await decrementImageRef(kv, sdk, o.imageData);
-              if (o.imageRef && o.imageRef !== o.imageData) await decrementImageRef(kv, sdk, o.imageRef);
-              await recordAudit(kv, "delete", "mem::evict", [o.id], {
-                resource: "observation",
-                reason: "low_importance_old_observation",
-                sessionId: session.id,
-                dryRun,
-              });
             }
-          }
-        }
 
-        const project = session.project || "unknown";
-        const existing = projectObs.get(project) || [];
-        existing.push(...compressed);
-        projectObs.set(project, existing);
+            const project = session.project || "unknown";
+            let existing = projectObs.get(project);
+            if (!existing) {
+              existing = [];
+              projectObs.set(project, existing);
+            }
+            existing.push(...compressed);
+          })
+        );
       }
 
       for (const [, obs] of projectObs) {
