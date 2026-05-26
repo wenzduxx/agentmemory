@@ -52,6 +52,8 @@ function CopyBox({ label, cmd, hint }: Cmd) {
       <button
         className={`${styles.box} ${copied ? styles.boxCopied : ""}`}
         onClick={onClick}
+        aria-label={`Copy command: ${cmd}`}
+        title={`Copy to clipboard: ${cmd}`}
       >
         <span className={styles.prompt}>$</span>
         <span className={styles.cmd}>{cmd}</span>
