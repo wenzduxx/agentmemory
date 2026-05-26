@@ -378,32 +378,42 @@ export function registerSentinelsFunction(sdk: ISdk, kv: StateKV): void {
       const now = Date.now();
       let expired = 0;
 
-      for (const sentinel of sentinels) {
-        if (
+      const candidates = sentinels.filter(
+        (sentinel) =>
           sentinel.status === "watching" &&
           sentinel.expiresAt &&
           new Date(sentinel.expiresAt).getTime() <= now
-        ) {
-          const didExpire = await withKeyedLock(
-            `mem:sentinel:${sentinel.id}`,
-            async () => {
-              const fresh = await kv.get<Sentinel>(
-                KV.sentinels,
-                sentinel.id,
-              );
-              if (!fresh || fresh.status !== "watching") return false;
-              fresh.status = "expired";
-              fresh.triggeredAt = new Date().toISOString();
-              await kv.set(KV.sentinels, fresh.id, fresh);
-              await recordAudit(kv, "sentinel_trigger", "mem::sentinel-expire", [fresh.id], {
-                action: "sentinel.expire",
-                status: "expired",
-              });
-              return true;
-            },
-          );
-          if (didExpire) expired++;
-        }
+      );
+
+      // ⚡ Bolt Performance Optimization:
+      // Process expirations concurrently in chunks to avoid unbounded concurrency
+      // overwhelming the KV store, while preventing O(N) network latency from async waterfalls.
+      const CHUNK_SIZE = 10;
+      for (let i = 0; i < candidates.length; i += CHUNK_SIZE) {
+        const chunk = candidates.slice(i, i + CHUNK_SIZE);
+        const results = await Promise.all(
+          chunk.map((sentinel) =>
+            withKeyedLock(
+              `mem:sentinel:${sentinel.id}`,
+              async () => {
+                const fresh = await kv.get<Sentinel>(
+                  KV.sentinels,
+                  sentinel.id,
+                );
+                if (!fresh || fresh.status !== "watching") return false;
+                fresh.status = "expired";
+                fresh.triggeredAt = new Date().toISOString();
+                await kv.set(KV.sentinels, fresh.id, fresh);
+                await recordAudit(kv, "sentinel_trigger", "mem::sentinel-expire", [fresh.id], {
+                  action: "sentinel.expire",
+                  status: "expired",
+                });
+                return true;
+              }
+            )
+          )
+        );
+        expired += results.filter(Boolean).length;
       }
 
       return { success: true, expired };
