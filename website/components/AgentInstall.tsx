@@ -119,12 +119,16 @@ function CopyButton({
       /* ignore */
     }
   };
+
+  const ariaLabel = copied ? "Copied to clipboard" : `Copy ${label.replace(/^COPY /, "").toLowerCase()} to clipboard`;
   return (
     <button
       className={`${styles.copyBtn} ${small ? styles.copyBtnSmall : ""} ${
         copied ? styles.copyBtnOk : ""
       }`}
       onClick={onClick}
+      aria-label={ariaLabel}
+      title={ariaLabel}
     >
       {copied ? "COPIED ✓" : label}
     </button>
@@ -143,8 +147,14 @@ function Chip({ chip }: { chip: Chip }) {
   );
 
   if (chip.kind === "deeplink" && chip.href) {
+    const ariaLabel = `Open ${chip.label} via deeplink`;
     return (
-      <a className={styles.chip} href={chip.href}>
+      <a
+        className={styles.chip}
+        href={chip.href}
+        aria-label={ariaLabel}
+        title={ariaLabel}
+      >
         {inner}
       </a>
     );
@@ -160,10 +170,14 @@ function Chip({ chip }: { chip: Chip }) {
       /* ignore */
     }
   };
+
+  const ariaLabel = copied ? "Copied to clipboard" : `Copy ${chip.label} to clipboard`;
   return (
     <button
       className={`${styles.chip} ${copied ? styles.chipOk : ""}`}
       onClick={onClick}
+      aria-label={ariaLabel}
+      title={ariaLabel}
     >
       {inner}
     </button>
@@ -189,7 +203,7 @@ function Snippet({
         <code>{body}</code>
       </pre>
       <div className={styles.copyRow}>
-        <CopyButton text={body} />
+        <CopyButton text={body} label={`COPY ${title}`} />
       </div>
     </div>
   );
