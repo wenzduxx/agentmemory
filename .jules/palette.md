@@ -1,0 +1,3 @@
+## 2024-04-18 - Avoid redundant ARIA labels on dynamic buttons
+**Learning:** When generating `aria-label`s for buttons where the text prop is also computed dynamically (like "COPY <TITLE>"), ensure you don't inadvertently include the verb twice in the aria-label (e.g., "Copy copy universal mcp json to clipboard"). The visible label prop should be stripped or separated from the aria-label logic to maintain clarity.
+**Action:** Be mindful of text transformations used in `aria-label`s when the visible text itself acts as a verb phrase. Use regex or separate props for aria labels vs visual labels.
