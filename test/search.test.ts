@@ -7,6 +7,7 @@ vi.mock("../src/logger.js", () => ({
 import { registerSearchFunction, getSearchIndex, rebuildIndex } from "../src/functions/search.js";
 import { KV } from "../src/state/schema.js";
 import type { CompressedObservation, Session } from "../src/types.js";
+import { logger } from "../src/logger.js";
 
 function mockKV() {
   const store = new Map<string, Map<string, unknown>>();
@@ -181,5 +182,38 @@ describe("mem::search", () => {
     const hit = result.results.find((r) => r.obsId === "mem_x1");
     expect(hit).toBeDefined();
     expect(hit?.title).toBe("Pineapple belongs on pizza");
+  });
+
+  it("rebuildIndex handles observation load failures gracefully", async () => {
+    // Create a second session
+    const session2: Session = {
+      id: "ses_2",
+      project: "demo",
+      cwd: "/tmp/demo",
+      startedAt: "2026-01-01T00:00:00Z",
+      status: "completed",
+      observationCount: 0,
+    };
+    await kv.set(KV.sessions, session2.id, session2);
+
+    // Mock kv.list to throw when fetching observations for ses_2
+    const originalList = kv.list;
+    kv.list = async <T>(scope: string): Promise<T[]> => {
+      if (scope === KV.observations("ses_2")) {
+        throw new Error("Simulated load failure");
+      }
+      return originalList<T>(scope);
+    };
+
+    // Rebuild index should succeed and warn about the failed session
+    await rebuildIndex(kv as never);
+
+    expect(logger.warn).toHaveBeenCalledWith(
+      "rebuildIndex: failed to load observations for sessions",
+      { failedSessions: ["ses_2"] }
+    );
+
+    // Restore mock for other tests
+    kv.list = originalList;
   });
 });
