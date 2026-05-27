@@ -19,6 +19,19 @@ const SECRET_PATTERN_SOURCES = [
   /dop_v1_[A-Za-z0-9]{64}/g,
 ];
 
+/**
+ * Redacts explicit <private> tags and known secret patterns from a string.
+ *
+ * Removes API keys, tokens, and credentials by replacing matched substrings with `[REDACTED_SECRET]`,
+ * and replaces any content wrapped in `<private>...</private>` with `[REDACTED]`.
+ *
+ * @param input The text that may contain sensitive data.
+ * @returns The sanitized string.
+ *
+ * @example
+ * const safe = stripPrivateData("My key is sk-ant-1234567890abcdefghij");
+ * // safe === "My key is [REDACTED_SECRET]"
+ */
 export function stripPrivateData(input: string): string {
   let result = input.replace(PRIVATE_TAG_RE, "[REDACTED]");
   for (const source of SECRET_PATTERN_SOURCES) {
@@ -28,6 +41,14 @@ export function stripPrivateData(input: string): string {
   return result;
 }
 
+/**
+ * Registers the `mem::privacy` function with the provided SDK.
+ *
+ * Exposes the redaction logic over the `mem::privacy` endpoint, which
+ * accepts an `input` string and returns the redacted `output`.
+ *
+ * @param sdk The active `iii-sdk` instance.
+ */
 export function registerPrivacyFunction(sdk: ISdk): void {
   sdk.registerFunction("mem::privacy", 
     async (data: { input?: unknown } | undefined) => {
