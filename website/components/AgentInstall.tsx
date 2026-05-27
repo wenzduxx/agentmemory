@@ -104,10 +104,12 @@ function CopyButton({
   text,
   label = "COPY",
   small,
+  accessibleName,
 }: {
   text: string;
   label?: string;
   small?: boolean;
+  accessibleName?: string;
 }) {
   const [copied, setCopied] = useState(false);
   const onClick = async () => {
@@ -125,6 +127,8 @@ function CopyButton({
         copied ? styles.copyBtnOk : ""
       }`}
       onClick={onClick}
+      aria-label={accessibleName || "Copy"}
+      title={accessibleName || "Copy"}
     >
       {copied ? "COPIED ✓" : label}
     </button>
@@ -142,9 +146,19 @@ function Chip({ chip }: { chip: Chip }) {
     </>
   );
 
+  const accessibleName =
+    chip.kind === "deeplink"
+      ? `Open ${chip.label} deeplink`
+      : `Copy ${chip.label} snippet`;
+
   if (chip.kind === "deeplink" && chip.href) {
     return (
-      <a className={styles.chip} href={chip.href}>
+      <a
+        className={styles.chip}
+        href={chip.href}
+        aria-label={accessibleName}
+        title={accessibleName}
+      >
         {inner}
       </a>
     );
@@ -164,6 +178,8 @@ function Chip({ chip }: { chip: Chip }) {
     <button
       className={`${styles.chip} ${copied ? styles.chipOk : ""}`}
       onClick={onClick}
+      aria-label={accessibleName}
+      title={accessibleName}
     >
       {inner}
     </button>
@@ -189,7 +205,7 @@ function Snippet({
         <code>{body}</code>
       </pre>
       <div className={styles.copyRow}>
-        <CopyButton text={body} />
+        <CopyButton text={body} accessibleName={`Copy ${title} snippet`} />
       </div>
     </div>
   );
