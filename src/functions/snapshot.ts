@@ -20,6 +20,12 @@ const COMMIT_HASH_RE = /^[0-9a-f]{7,40}$/i;
 
 const execFileAsync = promisify(execFile);
 
+async function batchProcess<T>(items: T[], fn: (item: T) => Promise<void>) {
+  for (let i = 0; i < items.length; i += 10) {
+    await Promise.all(items.slice(i, i + 10).map(fn));
+  }
+}
+
 async function gitExec(dir: string, args: string[]): Promise<string> {
   const { stdout } = await execFileAsync("git", args, { cwd: dir });
   return stdout.trim();
@@ -182,31 +188,32 @@ export function registerSnapshotFunction(
         };
 
         if (state.sessions) {
-          for (const session of state.sessions) {
+          // perf: avoid O(N) sequential kv calls - batch processing avoids unbounded concurrency
+          await batchProcess(state.sessions, async (session) => {
             await kv.set(KV.sessions, session.id, session);
-          }
+          });
         }
         if (state.memories) {
-          for (const memory of state.memories) {
+          await batchProcess(state.memories, async (memory) => {
             await kv.set(KV.memories, memory.id, memory);
-          }
+          });
         }
         if (state.graphNodes) {
-          for (const node of state.graphNodes) {
+          await batchProcess(state.graphNodes, async (node) => {
             await kv.set(KV.graphNodes, node.id, node);
-          }
+          });
         }
         if (state.observations) {
-          for (const [sessionId, obs] of Object.entries(state.observations)) {
-            for (const o of obs) {
+          await batchProcess(Object.entries(state.observations), async ([sessionId, obs]) => {
+            await batchProcess(obs, async (o) => {
               await kv.set(KV.observations(sessionId), o.id, o);
-            }
-          }
+            });
+          });
         }
         if (state.accessLogs) {
-          for (const log of state.accessLogs) {
+          await batchProcess(state.accessLogs, async (log) => {
             await kv.set(KV.accessLog, log.memoryId, log);
-          }
+          });
         }
 
         await gitExec(snapshotDir, ["checkout", "HEAD", "--", "state.json"]);
