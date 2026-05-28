@@ -5,6 +5,7 @@ import {
 } from "../src/providers/embedding/index.js";
 import { GeminiEmbeddingProvider } from "../src/providers/embedding/gemini.js";
 import { OpenAIEmbeddingProvider } from "../src/providers/embedding/openai.js";
+import { VoyageEmbeddingProvider } from "../src/providers/embedding/voyage.js";
 import type { EmbeddingProvider } from "../src/types.js";
 
 describe("createEmbeddingProvider", () => {
@@ -49,6 +50,80 @@ describe("createEmbeddingProvider", () => {
     process.env["EMBEDDING_PROVIDER"] = "openai";
     const provider = createEmbeddingProvider();
     expect(provider).toBeInstanceOf(OpenAIEmbeddingProvider);
+  });
+});
+
+describe("VoyageEmbeddingProvider", () => {
+  const originalEnv = { ...process.env };
+
+  beforeEach(() => {
+    process.env = { ...originalEnv };
+  });
+
+  afterEach(() => {
+    process.env = originalEnv;
+  });
+
+  it("throws when no API key is provided", () => {
+    delete process.env["VOYAGE_API_KEY"];
+    expect(() => new VoyageEmbeddingProvider()).toThrow("VOYAGE_API_KEY is required");
+  });
+
+  it("embed and embedBatch work correctly and send expected request", async () => {
+    const provider = new VoyageEmbeddingProvider("test-key");
+    expect(provider.name).toBe("voyage");
+    expect(provider.dimensions).toBe(1024);
+
+    const mockEmbedding = Array.from({ length: 1024 }, (_, i) => i / 1024);
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      const parsedBody = JSON.parse((init as RequestInit).body as string);
+      const data = parsedBody.input.map(() => ({ embedding: mockEmbedding }));
+      return new Response(JSON.stringify({ data }), { status: 200 });
+    });
+
+    const res1 = await provider.embed("hello voyage");
+    expect(res1).toBeInstanceOf(Float32Array);
+    expect(res1.length).toBe(1024);
+
+    expect(fetchSpy).toHaveBeenCalledWith(
+      "https://api.voyageai.com/v1/embeddings",
+      expect.objectContaining({
+        method: "POST",
+        headers: {
+          Authorization: "Bearer test-key",
+          "Content-Type": "application/json",
+        },
+      }),
+    );
+
+    const body = JSON.parse((fetchSpy.mock.calls[0][1] as RequestInit).body as string);
+    expect(body.model).toBe("voyage-code-3");
+    expect(body.input).toEqual(["hello voyage"]);
+    expect(body.input_type).toBe("document");
+
+    fetchSpy.mockClear();
+
+    const res2 = await provider.embedBatch(["hello voyage", "world"]);
+    expect(res2).toHaveLength(2);
+    expect(res2[0]).toBeInstanceOf(Float32Array);
+    expect(res2[0].length).toBe(1024);
+    expect(res2[1]).toBeInstanceOf(Float32Array);
+    expect(res2[1].length).toBe(1024);
+
+    fetchSpy.mockRestore();
+  });
+
+  it("throws an error with status and text if API response is not ok", async () => {
+    const provider = new VoyageEmbeddingProvider("test-key");
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response("Unauthorized", { status: 401, statusText: "Unauthorized" }),
+    );
+
+    await expect(provider.embed("hello voyage")).rejects.toThrow("Voyage embedding failed (401): Unauthorized");
+
+    fetchSpy.mockRestore();
   });
 });
 
