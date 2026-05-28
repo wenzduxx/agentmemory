@@ -125,6 +125,8 @@ function CopyButton({
         copied ? styles.copyBtnOk : ""
       }`}
       onClick={onClick}
+      aria-label={copied ? "Copied" : (label === "COPY" ? "Copy snippet to clipboard" : label)}
+      title={copied ? "Copied" : (label === "COPY" ? "Copy snippet to clipboard" : label)}
     >
       {copied ? "COPIED ✓" : label}
     </button>
@@ -144,7 +146,12 @@ function Chip({ chip }: { chip: Chip }) {
 
   if (chip.kind === "deeplink" && chip.href) {
     return (
-      <a className={styles.chip} href={chip.href}>
+      <a
+        className={styles.chip}
+        href={chip.href}
+        aria-label={`Install via ${chip.label} deeplink`}
+        title={`Install via ${chip.label} deeplink`}
+      >
         {inner}
       </a>
     );
@@ -164,6 +171,8 @@ function Chip({ chip }: { chip: Chip }) {
     <button
       className={`${styles.chip} ${copied ? styles.chipOk : ""}`}
       onClick={onClick}
+      aria-label={copied ? "Copied" : `Copy configuration for ${chip.label}`}
+      title={copied ? "Copied" : `Copy configuration for ${chip.label}`}
     >
       {inner}
     </button>
